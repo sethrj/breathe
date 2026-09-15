@@ -1,15 +1,19 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from docutils.parsers.rst.directives import flag, unchanged_required
+
 from breathe.directives import BaseDirective
-from breathe.parser import ParserError, FileIOError
+from breathe.parser import FileIOError, ParserError
 from breathe.project import ProjectError
-from breathe.renderer import format_parser_error, RenderContext
+from breathe.renderer import RenderContext, format_parser_error
 from breathe.renderer.mask import NullMaskFactory
 from breathe.renderer.sphinxrenderer import SphinxRenderer
 from breathe.renderer.target import create_target_handler
 
-from docutils.nodes import Node
-from docutils.parsers.rst.directives import unchanged_required, flag
-
-from typing import List
+if TYPE_CHECKING:
+    from docutils.nodes import Node
 
 
 class RootDataObject:
@@ -99,7 +103,7 @@ class AutoDoxygenIndexDirective(_BaseIndexDirective):
     }
     has_content = False
 
-    def run(self) -> List[Node]:
+    def run(self) -> list[Node]:
         """Extract the project info from the auto project info store and pass it to the helper
         method.
         """

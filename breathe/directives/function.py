@@ -1,24 +1,26 @@
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+from docutils import nodes
+from docutils.parsers.rst.directives import flag, unchanged_required
+from sphinx.domains import cpp
+
 from breathe.directives import BaseDirective
 from breathe.exception import BreatheError
 from breathe.file_state_cache import MTimeError
-from breathe.parser import ParserError, FileIOError
+from breathe.parser import FileIOError, ParserError
 from breathe.project import ProjectError
-from breathe.renderer import format_parser_error, RenderContext
-from breathe.renderer.sphinxrenderer import WithContext
-from breathe.renderer.mask import MaskFactory, NullMaskFactory, NoParameterNamesMask
-from breathe.renderer.sphinxrenderer import SphinxRenderer
+from breathe.renderer import RenderContext, format_parser_error
+from breathe.renderer.mask import MaskFactory, NoParameterNamesMask, NullMaskFactory
+from breathe.renderer.sphinxrenderer import SphinxRenderer, WithContext
 from breathe.renderer.target import create_target_handler
 
-from docutils.nodes import Node
-from docutils.parsers.rst.directives import unchanged_required, flag
+if TYPE_CHECKING:
+    from typing import Any
 
-from sphinx.domains import cpp
-
-from docutils import nodes
-
-import re
-
-from typing import Any, List, Optional
+    from docutils.nodes import Node
 
 
 class _NoMatchingFunctionError(BreatheError):
@@ -26,7 +28,7 @@ class _NoMatchingFunctionError(BreatheError):
 
 
 class _UnableToResolveFunctionError(BreatheError):
-    def __init__(self, signatures: List[str]) -> None:
+    def __init__(self, signatures: list[str]) -> None:
         self.signatures = signatures
 
 
@@ -41,7 +43,7 @@ class DoxygenFunctionDirective(BaseDirective):
     has_content = False
     final_argument_whitespace = True
 
-    def run(self) -> List[Node]:
+    def run(self) -> list[Node]:
         # Extract namespace, function name, and parameters
         # Regex explanation:
         # 1. (?:<something>::)?
@@ -89,7 +91,7 @@ class DoxygenFunctionDirective(BaseDirective):
             ).warn(
                 "doxygenfunction: Unable to resolve function "
                 '"{namespace}{function}" with arguments "{args}".\n'
-                "Could not parse arguments. Parsing eror is\n{cpperror}"
+                "Could not parse arguments. Parsing error is\n{cpperror}"
             )
 
         finder_filter = self.filter_factory.create_function_and_all_friend_finder_filter(
@@ -97,7 +99,7 @@ class DoxygenFunctionDirective(BaseDirective):
         )
 
         # TODO: find a more specific type for the Doxygen nodes
-        matchesAll: List[Any] = []
+        matchesAll: list[Any] = []
         finder.filter_(finder_filter, matchesAll)
         matches = []
         for m in matchesAll:
@@ -121,7 +123,7 @@ class DoxygenFunctionDirective(BaseDirective):
             node_stack = self._resolve_function(matches, args, project_info)
         except _NoMatchingFunctionError:
             return warning.warn(
-                'doxygenfunction: Cannot find function "{namespace}{function}" ' "{tail}"
+                'doxygenfunction: Cannot find function "{namespace}{function}" {tail}'
             )
         except _UnableToResolveFunctionError as error:
             message = (
@@ -158,7 +160,7 @@ class DoxygenFunctionDirective(BaseDirective):
             self.directive_args,
         )
 
-    def _parse_args(self, function_description: str) -> Optional[cpp.ASTParametersQualifiers]:
+    def _parse_args(self, function_description: str) -> cpp.ASTParametersQualifiers | None:
         # Note: the caller must catch cpp.DefinitionError
         if function_description == "":
             return None
@@ -166,7 +168,7 @@ class DoxygenFunctionDirective(BaseDirective):
         parser = cpp.DefinitionParser(
             function_description, location=self.get_source_info(), config=self.config
         )
-        paramQual = parser._parse_parameters_and_qualifiers(paramMode="function")
+        paramQual = parser._parse_parameters_and_qualifiers("function")
         # strip everything that doesn't contribute to overloading
 
         def stripParamQual(paramQual):
@@ -232,21 +234,19 @@ class DoxygenFunctionDirective(BaseDirective):
             # this part should be kept in sync with visit_function in sphinxrenderer
             name = node.get_name()
             # assume we are only doing this for C++ declarations
-            declaration = " ".join(
-                [
-                    object_renderer.create_template_prefix(node),
-                    "".join(n.astext() for n in object_renderer.render(node.get_type())),
-                    name,
-                    node.get_argsstring(),
-                ]
-            )
+            declaration = " ".join([
+                object_renderer.create_template_prefix(node),
+                "".join(n.astext() for n in object_renderer.render(node.get_type())),
+                name,
+                node.get_argsstring(),
+            ])
         parser = cpp.DefinitionParser(
             declaration, location=self.get_source_info(), config=self.config
         )
         ast = parser.parse_declaration("function", "function")
         return str(ast)
 
-    def _resolve_function(self, matches, args: Optional[cpp.ASTParametersQualifiers], project_info):
+    def _resolve_function(self, matches, args: cpp.ASTParametersQualifiers | None, project_info):
         if not matches:
             raise _NoMatchingFunctionError()
 

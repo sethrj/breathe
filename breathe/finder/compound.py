@@ -1,11 +1,16 @@
-from breathe.finder import ItemFinder, stack
-from breathe.renderer.filter import Filter, FilterFactory
-from breathe.parser import DoxygenCompoundParser
-from breathe.parser.compoundsuper import memberdefType
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, List
 
 from sphinx.application import Sphinx
 
-from typing import Any, List
+from breathe.finder import ItemFinder, stack
+from breathe.parser import DoxygenCompoundParser
+from breathe.parser.compoundsuper import memberdefType
+from breathe.renderer.filter import Filter, FilterFactory
+
+if TYPE_CHECKING:
+    from breathe.renderer.filter import Filter
 
 
 class DoxygenTypeSubItemFinder(ItemFinder):

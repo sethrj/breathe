@@ -119,7 +119,7 @@ This means you end up with filters like this:
         )
 
 Which is to say that we want to let through a compound, with kind group, with name 'mygroup' but
-we're also happy if the node is **not** a compund with kind group. Really we just don't want to let
+we're also happy if the node is **not** a compound with kind group. Really we just don't want to let
 through any compounds with kind group with name other than 'mygroup'. As such, we can rephrase this
 as:
 
@@ -199,12 +199,17 @@ We have to write:
 
 """
 
-from breathe import path_handler
-
-from sphinx.application import Sphinx
+from __future__ import annotations
 
 import os
-from typing import Any, Callable, Dict, List
+from typing import TYPE_CHECKING
+
+from breathe import path_handler
+
+if TYPE_CHECKING:
+    from typing import Any, Callable
+
+    from sphinx.application import Sphinx
 
 
 class UnrecognisedKindError(Exception):
@@ -287,19 +292,19 @@ class Accessor:
     def __call__(self, node_stack):
         raise NotImplementedError
 
-    def __eq__(self, value: str) -> "InFilter":  # type: ignore
+    def __eq__(self, value: str) -> InFilter:  # type: ignore[override]
         return InFilter(self, [value])
 
-    def __ne__(self, value: str) -> "NotFilter":  # type: ignore
+    def __ne__(self, value: str) -> NotFilter:  # type: ignore[override]
         return NotFilter(InFilter(self, [value]))
 
-    def is_one_of(self, collection: List[str]) -> "InFilter":
+    def is_one_of(self, collection: list[str]) -> InFilter:
         return InFilter(self, collection)
 
-    def has_content(self) -> "HasContentFilter":
+    def has_content(self) -> HasContentFilter:
         return HasContentFilter(self)
 
-    def endswith(self, options: List[str]) -> "EndsWithFilter":
+    def endswith(self, options: list[str]) -> EndsWithFilter:
         return EndsWithFilter(self, options)
 
 
@@ -326,7 +331,7 @@ class NodeTypeAccessor(Accessor):
         except AttributeError as e:
             # Horrible hack to silence errors on filtering unicode objects
             # until we fix the parsing
-            if type(data_object) == str:
+            if type(data_object) is str:
                 return "unicode"
             else:
                 raise e
@@ -374,13 +379,13 @@ class Filter:
     def allow(self, node_stack) -> bool:
         raise NotImplementedError
 
-    def __and__(self, other: "Filter") -> "AndFilter":
+    def __and__(self, other: Filter) -> AndFilter:
         return AndFilter(self, other)
 
-    def __or__(self, other: "Filter") -> "OrFilter":
+    def __or__(self, other: Filter) -> OrFilter:
         return OrFilter(self, other)
 
-    def __invert__(self) -> "NotFilter":
+    def __invert__(self) -> NotFilter:
         return NotFilter(self)
 
 
@@ -407,7 +412,7 @@ class EndsWithFilter(Filter):
     iterable parameter.
     """
 
-    def __init__(self, accessor: Accessor, options: List[str]):
+    def __init__(self, accessor: Accessor, options: list[str]):
         self.accessor = accessor
         self.options = options
 
@@ -422,7 +427,7 @@ class EndsWithFilter(Filter):
 class InFilter(Filter):
     """Checks if what is returned from the accessor is 'in' in the members"""
 
-    def __init__(self, accessor: Accessor, members: List[str]) -> None:
+    def __init__(self, accessor: Accessor, members: list[str]) -> None:
         self.accessor = accessor
         self.members = members
 
@@ -475,7 +480,12 @@ class NamespaceFilter(Filter):
         name = self.name_accessor(node_stack)
 
         try:
-            namespace, name = name.rsplit("::", 1)
+            # strip out any template arguments before splitting on '::', to
+            # avoid errors if a template specialization has qualified arguments
+            # (see examples/specific/cpp_ns_template_specialization)
+            cleaned_name, sep, rest = name.partition("<")
+            namespace, name = cleaned_name.rsplit("::", 1)
+            name += sep + rest
         except ValueError:
             namespace, name = "", name
 
@@ -540,7 +550,7 @@ class IfFilter(Filter):
 
 
 class Gather(Filter):
-    def __init__(self, accessor: Accessor, names: List[str]):
+    def __init__(self, accessor: Accessor, names: list[str]):
         self.accessor = accessor
         self.names = names
 
@@ -565,28 +575,26 @@ class Glob:
 
 class FilterFactory:
     # C++ style public entries
-    public_kinds = set(
-        [
-            "public-type",
-            "public-func",
-            "public-attrib",
-            "public-slot",
-            "public-static-func",
-            "public-static-attrib",
-        ]
-    )
+    public_kinds = {
+        "public-type",
+        "public-func",
+        "public-attrib",
+        "public-slot",
+        "public-static-func",
+        "public-static-attrib",
+    }
 
     def __init__(self, app: Sphinx) -> None:
         self.app = app
 
-    def create_render_filter(self, kind: str, options: Dict[str, Any]) -> Filter:
+    def create_render_filter(self, kind: str, options: dict[str, Any]) -> Filter:
         """Render filter for group & namespace blocks"""
 
         if kind not in ["group", "page", "namespace"]:
             raise UnrecognisedKindError(kind)
 
         # Generate new dictionary from defaults
-        filter_options = dict((entry, "") for entry in self.app.config.breathe_default_members)
+        filter_options = dict.fromkeys(self.app.config.breathe_default_members, "")
 
         # Update from the actual options
         filter_options.update(options)
@@ -618,11 +626,11 @@ class FilterFactory:
             & self.create_outline_filter(filter_options)
         )
 
-    def create_class_filter(self, target: str, options: Dict[str, Any]) -> Filter:
+    def create_class_filter(self, target: str, options: dict[str, Any]) -> Filter:
         """Content filter for classes based on various directive options"""
 
         # Generate new dictionary from defaults
-        filter_options = dict((entry, "") for entry in self.app.config.breathe_default_members)
+        filter_options = dict.fromkeys(self.app.config.breathe_default_members, "")
 
         # Update from the actual options
         filter_options.update(options)
@@ -634,7 +642,7 @@ class FilterFactory:
             self.create_show_filter(filter_options),
         )
 
-    def create_innerclass_filter(self, options: Dict[str, Any], outerclass: str = "") -> Filter:
+    def create_innerclass_filter(self, options: dict[str, Any], outerclass: str = "") -> Filter:
         """
         :param outerclass: Should be the class/struct being target by the directive calling this
                            code. If it is a group or namespace directive then it should be left
@@ -671,7 +679,7 @@ class FilterFactory:
                 prefix = ("%s::" % outerclass) if outerclass else ""
 
                 # Matches sphinx-autodoc behaviour of comma separated values
-                members = set(["%s%s" % (prefix, x.strip()) for x in text.split(",")])
+                members = {f"{prefix}{x.strip()}" for x in text.split(",")}
                 node_valueOf_is_in_members = node.valueOf.is_one_of(members)
 
                 # Accept any nodes which don't have a "sectiondef" as a parent or, if they do, only
@@ -690,7 +698,7 @@ class FilterFactory:
         # to check the parent's type as well
         return innerclass | public_innerclass_filter | description
 
-    def create_show_filter(self, options: Dict[str, Any]) -> Filter:
+    def create_show_filter(self, options: dict[str, Any]) -> Filter:
         """Currently only handles the header-file entry"""
 
         try:
@@ -713,7 +721,7 @@ class FilterFactory:
         )
 
     def _create_description_filter(
-        self, allow: bool, level: str, options: Dict[str, Any]
+        self, allow: bool, level: str, options: dict[str, Any]
     ) -> Filter:
         """Whether or not we allow descriptions is determined by the calling function and we just do
         whatever the 'allow' function parameter tells us.
@@ -733,7 +741,7 @@ class FilterFactory:
 
         return description_filter
 
-    def _create_public_members_filter(self, options: Dict[str, Any]) -> Filter:
+    def _create_public_members_filter(self, options: dict[str, Any]) -> Filter:
         node = Node()
         node_is_memberdef = node.node_type == "memberdef"
         node_is_public = node.prot == "public"
@@ -752,7 +760,7 @@ class FilterFactory:
                 text = options["members"]
 
                 # Matches sphinx-autodoc behaviour of comma separated values
-                members = set([x.strip() for x in text.split(",")])
+                members = {x.strip() for x in text.split(",")}
 
                 node_name_is_in_members = node.name.is_one_of(members)
 
@@ -768,7 +776,7 @@ class FilterFactory:
         return public_members_filter
 
     def _create_non_public_members_filter(
-        self, prot: str, option_name: str, options: Dict[str, Any]
+        self, prot: str, option_name: str, options: dict[str, Any]
     ) -> Filter:
         """'prot' is the doxygen xml term for 'public', 'protected' and 'private' categories."""
         node = Node()
@@ -787,7 +795,7 @@ class FilterFactory:
             filter_ = ~is_memberdef | node_is_public
         return filter_
 
-    def _create_undoc_members_filter(self, options: Dict[str, Any]) -> Filter:
+    def _create_undoc_members_filter(self, options: dict[str, Any]) -> Filter:
         node = Node()
         node_is_memberdef = node.node_type == "memberdef"
 
@@ -802,7 +810,7 @@ class FilterFactory:
             undoc_members_filter = OpenFilter()
         return undoc_members_filter
 
-    def create_class_member_filter(self, options: Dict[str, Any]) -> Filter:
+    def create_class_member_filter(self, options: dict[str, Any]) -> Filter:
         """Content filter based on :members: and :private-members: classes"""
 
         # I can't fully explain the filtering of descriptions here. More testing needed to figure
@@ -832,15 +840,15 @@ class FilterFactory:
         allowed_members = (public_members | protected_members | private_members) & undoc_members
         return allowed_members | description
 
-    def create_outline_filter(self, options: Dict[str, Any]) -> Filter:
+    def create_outline_filter(self, options: dict[str, Any]) -> Filter:
         if "outline" in options:
             node = Node()
             return ~node.node_type.is_one_of(["description", "inc"])
         else:
             return OpenFilter()
 
-    def create_file_filter(self, filename: str, options: Dict[str, Any]) -> Filter:
-        valid_names: List[str] = []
+    def create_file_filter(self, filename: str, options: dict[str, Any]) -> Filter:
+        valid_names: list[str] = []
 
         filter_ = AndFilter(
             NotFilter(
@@ -923,9 +931,9 @@ class FilterFactory:
         )
         return AndFilter(self.create_outline_filter(options), filter_)
 
-    def create_content_filter(self, kind: str, options: Dict[str, Any]) -> Filter:
+    def create_content_filter(self, kind: str, options: dict[str, Any]) -> Filter:
         """Returns a filter which matches the contents of the or namespace but not the group or
-        namepace name or description.
+        namespace name or description.
 
         This allows the groups to be used to structure sections of the documentation rather than to
         structure and further document groups of documentation
@@ -958,7 +966,7 @@ class FilterFactory:
 
         return public_members | public_innerclass
 
-    def create_index_filter(self, options: Dict[str, Any]) -> Filter:
+    def create_index_filter(self, options: dict[str, Any]) -> Filter:
         filter_ = AndFilter(
             NotFilter(
                 AndFilter(

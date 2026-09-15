@@ -1,13 +1,17 @@
-from breathe.finder import ItemFinder
-from breathe.finder import index as indexfinder
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from breathe.finder import compound as compoundfinder
-from breathe.parser import DoxygenParserFactory
-from breathe.project import ProjectInfo
-from breathe.renderer.filter import Filter
+from breathe.finder import index as indexfinder
 
-from sphinx.application import Sphinx
+if TYPE_CHECKING:
+    from sphinx.application import Sphinx
 
-from typing import Dict, Type
+    from breathe.finder import ItemFinder
+    from breathe.parser import DoxygenParserFactory
+    from breathe.project import ProjectInfo
+    from breathe.renderer.filter import Filter
 
 
 class _CreateCompoundTypeSubFinder:
@@ -31,7 +35,7 @@ class _CreateSectionDefTypeSubItemFinder:
 
 
 class DoxygenItemFinderFactory:
-    def __init__(self, finders: Dict[str, Type[ItemFinder]], project_info: ProjectInfo):
+    def __init__(self, finders: dict[str, type[ItemFinder]], project_info: ProjectInfo):
         self.finders = finders
         self.project_info = project_info
 
@@ -69,9 +73,9 @@ class FinderFactory:
         return self.create_finder_from_root(root, project_info)
 
     def create_finder_from_root(self, root, project_info: ProjectInfo) -> Finder:
-        finders: Dict[str, Type[ItemFinder]] = {
+        finders: dict[str, type[ItemFinder]] = {
             "doxygen": indexfinder.DoxygenTypeSubItemFinder,
-            "compound": _CreateCompoundTypeSubFinder(self.app, self.parser_factory),  # type: ignore
+            "compound": _CreateCompoundTypeSubFinder(self.app, self.parser_factory),  # type: ignore[dict-item]
             "member": indexfinder.MemberTypeSubItemFinder,
             "doxygendef": compoundfinder.DoxygenTypeSubItemFinder,
             "compounddef": compoundfinder.CompoundDefTypeSubItemFinder,

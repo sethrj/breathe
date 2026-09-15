@@ -1,22 +1,29 @@
-from breathe.finder.factory import FinderFactory
-from breathe.parser import DoxygenParserFactory
-from breathe.parser import FileIOError, ParserError
-from breathe.project import ProjectInfoFactory, ProjectInfo
-from breathe.renderer import format_parser_error, RenderContext
-from breathe.renderer.filter import Filter, FilterFactory
-from breathe.renderer.mask import MaskFactoryBase
-from breathe.renderer.sphinxrenderer import SphinxRenderer
-from breathe.renderer.target import TargetHandler
+from __future__ import annotations
 
-from sphinx.directives import SphinxDirective
+from typing import TYPE_CHECKING
 
 from docutils import nodes
+from sphinx.directives import SphinxDirective
 
-from typing import Any, Dict, List, Optional, Sequence
+from breathe.finder.factory import FinderFactory
+from breathe.parser import FileIOError, ParserError
+from breathe.renderer import RenderContext, format_parser_error
+from breathe.renderer.filter import FilterFactory
+from breathe.renderer.sphinxrenderer import SphinxRenderer
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from typing import Any
+
+    from breathe.parser import DoxygenParserFactory
+    from breathe.project import ProjectInfo, ProjectInfoFactory
+    from breathe.renderer.filter import Filter
+    from breathe.renderer.mask import MaskFactoryBase
+    from breathe.renderer.target import TargetHandler
 
 
 class _WarningHandler:
-    def __init__(self, state, context: Dict[str, Any]) -> None:
+    def __init__(self, state, context: dict[str, Any]) -> None:
         self.state = state
         self.context = context
 
@@ -24,9 +31,9 @@ class _WarningHandler:
         self,
         raw_text: str,
         *,
-        rendered_nodes: Optional[Sequence[nodes.Node]] = None,
-        unformatted_suffix: str = ""
-    ) -> List[nodes.Node]:
+        rendered_nodes: Sequence[nodes.Node] | None = None,
+        unformatted_suffix: str = "",
+    ) -> list[nodes.Node]:
         raw_text = self.format(raw_text) + unformatted_suffix
         if rendered_nodes is None:
             rendered_nodes = [nodes.paragraph("", "", nodes.Text(raw_text))]
@@ -75,11 +82,11 @@ class BaseDirective(SphinxDirective):
     def kind(self) -> str:
         raise NotImplementedError
 
-    def create_warning(self, project_info: Optional[ProjectInfo], **kwargs) -> _WarningHandler:
+    def create_warning(self, project_info: ProjectInfo | None, **kwargs) -> _WarningHandler:
         if project_info:
-            tail = 'in doxygen xml output for project "{project}" from directory: {path}'.format(
-                project=project_info.name(), path=project_info.project_path()
-            )
+            proj_name = project_info.name()
+            proj_path = project_info.project_path()
+            tail = f'in doxygen xml output for project "{proj_name}" from directory: {proj_path}'
         else:
             tail = ""
 
@@ -94,7 +101,7 @@ class BaseDirective(SphinxDirective):
         target_handler: TargetHandler,
         mask_factory: MaskFactoryBase,
         directive_args,
-    ) -> List[nodes.Node]:
+    ) -> list[nodes.Node]:
         "Standard render process used by subclasses"
 
         try:

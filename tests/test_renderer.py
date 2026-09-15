@@ -1,42 +1,38 @@
-import os
-import pytest
+from __future__ import annotations
 
+import os
+from pathlib import Path
+
+import pytest
 import sphinx.addnodes
 import sphinx.environment
+from docutils import frontend, nodes, parsers, utils
+
 from breathe.parser.compound import (
+    MixedContainer,
     compounddefTypeSub,
     linkedTextTypeSub,
     memberdefTypeSub,
     paramTypeSub,
     refTypeSub,
-    MixedContainer,
 )
-from breathe.renderer.sphinxrenderer import SphinxRenderer
 from breathe.renderer.filter import OpenFilter
-from docutils import frontend, nodes, parsers, utils
-
-from sphinx.testing.fixtures import (
-    test_params,
-    app_params,
-    make_app,
-    shared_result,
-    sphinx_test_tempdir,
-    rootdir,
-)
-from sphinx.testing.path import path
+from breathe.renderer.sphinxrenderer import SphinxRenderer
 
 sphinx.locale.init([], "")
 
+TESTS_ROOT = Path(__file__).resolve().parent
 
-@pytest.fixture(scope="function")
+
+@pytest.fixture
 def app(test_params, app_params, make_app, shared_result):
     """
     Based on sphinx.testing.fixtures.app
     """
     args, kwargs = app_params
     assert "srcdir" in kwargs
-    kwargs["srcdir"].makedirs(exist_ok=True)
-    (kwargs["srcdir"] / "conf.py").write_text("")
+    os.makedirs(kwargs["srcdir"], exist_ok=True)
+    (kwargs["srcdir"] / "conf.py").write_text("", encoding="ascii")
     app_ = make_app(*args, **kwargs)
     yield app_
 
@@ -52,9 +48,9 @@ def app(test_params, app_params, make_app, shared_result):
 
 
 class WrappedDoxygenNode:
-    """
-    A base class for test wrappers of Doxygen nodes. It allows setting all attributes via keyword arguments
-    in the constructor.
+    """A base class for test wrappers of Doxygen nodes.
+
+    It allows setting all attributes via keyword arguments in the constructor.
     """
 
     def __init__(self, cls, *args, **kwargs):
@@ -82,7 +78,8 @@ class WrappedLinkedText(linkedTextTypeSub, WrappedDoxygenNode):
 
 
 class WrappedMemberDef(memberdefTypeSub, WrappedDoxygenNode):
-    """A test wrapper of Doxygen class/file/namespace member symbol such as a function declaration."""
+    """A test wrapper of Doxygen class/file/namespace member symbol
+    such as a function declaration."""
 
     def __init__(self, **kwargs):
         WrappedDoxygenNode.__init__(self, memberdefTypeSub, **kwargs)
@@ -117,15 +114,15 @@ class MockMemo:
 
 class MockState:
     def __init__(self, app):
-        from breathe.project import ProjectInfoFactory
         from breathe.parser import DoxygenParserFactory
+        from breathe.project import ProjectInfoFactory
 
         env = sphinx.environment.BuildEnvironment(app)
         env.setup(app)
         env.temp_data["docname"] = "mock-doc"
         env.temp_data["breathe_project_info_factory"] = ProjectInfoFactory(app)
         env.temp_data["breathe_parser_factory"] = DoxygenParserFactory(app)
-        settings = frontend.OptionParser(components=(parsers.rst.Parser,)).get_default_values()
+        settings = frontend.get_default_settings(parsers.rst.Parser)
         settings.env = env
         self.document = utils.new_document("", settings)
 
@@ -168,13 +165,15 @@ class MockMaskFactory:
 
 class MockContext:
     def __init__(self, app, node_stack, domain=None, options=[]):
+        from docutils.statemachine import StringList
+
         self.domain = domain
         self.node_stack = node_stack
         self.directive_args = [
             None,  # name
             None,  # arguments
             options,  # options
-            None,  # content
+            StringList([], items=[]),  # content
             None,  # lineno
             None,  # content_offset
             None,  # block_text
@@ -247,7 +246,7 @@ def find_node(nodes, name):
     """
     found_nodes = find_nodes(nodes, name)
     if len(found_nodes) != 1:
-        raise Exception("the number of nodes {0} is {1}".format(name, len(found_nodes)))
+        raise Exception(f"the number of nodes {name} is {len(found_nodes)}")
     return found_nodes[0]
 
 
@@ -272,7 +271,8 @@ def check_exception(func, message):
     except Exception as e:
         exception = e
     print(str(exception))
-    assert exception and str(exception) == message
+    assert exception
+    assert str(exception) == message
 
 
 def test_find_node():
@@ -330,21 +330,15 @@ def test_render_func(app):
     )
     signature = find_node(render(app, member_def), "desc_signature")
     assert signature.astext().startswith("void")
-    if sphinx.version_info[0] < 4:
-        assert find_node(signature, "desc_name")[0] == "foo"
-    else:
-        n = find_node(signature, "desc_name")[0]
-        assert isinstance(n, sphinx.addnodes.desc_sig_name)
-        assert len(n) == 1
-        assert n[0] == "foo"
+    n = find_node(signature, "desc_name")[0]
+    assert isinstance(n, sphinx.addnodes.desc_sig_name)
+    assert len(n) == 1
+    assert n[0] == "foo"
     params = find_node(signature, "desc_parameterlist")
     assert len(params) == 1
     param = params[0]
-    if sphinx.version_info[0] < 4:
-        assert param[0] == "int"
-    else:
-        assert isinstance(param[0], sphinx.addnodes.desc_sig_keyword_type)
-        assert param[0][0] == "int"
+    assert isinstance(param[0], sphinx.addnodes.desc_sig_keyword_type)
+    assert param[0][0] == "int"
 
 
 def test_render_typedef(app):
@@ -373,15 +367,8 @@ def test_render_c_function_typedef(app):
     )
     signature = find_node(render(app, member_def, domain="c"), "desc_signature")
     assert signature.astext().startswith("typedef void *")
-    if sphinx.version_info[0] < 4:
-        params = find_node(signature, "desc_parameterlist")
-        assert len(params) == 2
-        assert params[0].astext() == "float"
-        assert params[1].astext() == "int"
-    else:
-        # the use of desc_parameterlist in this case was not correct,
-        # it should only be used for a top-level function
-        pass
+    # the use of desc_parameterlist in this case was not correct,
+    # it should only be used for a top-level function
 
 
 def test_render_using_alias(app):
@@ -508,13 +495,11 @@ def test_render_define_no_initializer(app):
 
 def test_render_innergroup(app):
     refid = "group__innergroup"
-    mock_compound_parser = MockCompoundParser(
-        {
-            refid: WrappedCompoundDef(
-                kind="group", compoundname="InnerGroup", briefdescription="InnerGroup"
-            )
-        }
-    )
+    mock_compound_parser = MockCompoundParser({
+        refid: WrappedCompoundDef(
+            kind="group", compoundname="InnerGroup", briefdescription="InnerGroup"
+        )
+    })
     ref = WrappedRef("InnerGroup", refid=refid)
     compound_def = WrappedCompoundDef(
         kind="group", compoundname="OuterGroup", briefdescription="OuterGroup", innergroup=[ref]
@@ -530,8 +515,9 @@ def test_render_innergroup(app):
 
 
 def get_directive(app):
-    from breathe.directives.function import DoxygenFunctionDirective
     from docutils.statemachine import StringList
+
+    from breathe.directives.function import DoxygenFunctionDirective
 
     app.config.breathe_separate_member_pages = False
     app.config.breathe_default_project = "test_project"
@@ -551,17 +537,17 @@ def get_directive(app):
         ),
         MockState(app),
         MockStateMachine(),
-    )
+    )  # fmt: skip
     return DoxygenFunctionDirective(*cls_args)
 
 
 def get_matches(datafile):
-    from breathe.parser.compoundsuper import sectiondefType
     from xml.dom import minidom
 
+    from breathe.parser.compoundsuper import sectiondefType
+
     argsstrings = []
-    with open(os.path.join(os.path.dirname(__file__), "data", datafile)) as fid:
-        xml = fid.read()
+    xml = TESTS_ROOT.joinpath("data", datafile).read_text(encoding="utf-8")
     doc = minidom.parseString(xml)
 
     sectiondef = sectiondefType.factory()
@@ -582,7 +568,7 @@ def test_resolve_overrides(app):
     # Verify that the exact arguments returns one override
     for args in argsstrings:
         ast_param = cls._parse_args(args)
-        ret = cls._resolve_function(matches, ast_param, None)
+        _ = cls._resolve_function(matches, ast_param, None)
 
 
 def test_ellipsis(app):
@@ -591,4 +577,4 @@ def test_ellipsis(app):
 
     # Verify that parsing an ellipsis works
     ast_param = cls._parse_args(argsstrings[0])
-    ret = cls._resolve_function(matches, ast_param, None)
+    _ = cls._resolve_function(matches, ast_param, None)

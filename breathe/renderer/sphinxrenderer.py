@@ -1,38 +1,42 @@
-import os
-import sphinx
+from __future__ import annotations
 
-from breathe.parser import compound, compoundsuper, DoxygenCompoundParser
-from breathe.project import ProjectInfo
-from breathe.renderer import RenderContext
-from breathe.renderer.filter import Filter
-from breathe.renderer.target import TargetHandler
-
-from sphinx import addnodes
-from sphinx.application import Sphinx
-from sphinx.directives import ObjectDescription
-from sphinx.domains import cpp, c, python
-from sphinx.util.nodes import nested_parse_with_titles
-from sphinx.util import url_re
-from sphinx.ext.graphviz import graphviz
+from pathlib import Path
 
 from docutils import nodes
-from docutils.nodes import Node, TextElement
-from docutils.statemachine import StringList, UnexpectedIndentationError
 from docutils.parsers.rst.states import Text
+from docutils.statemachine import StringList, UnexpectedIndentationError
+from sphinx import addnodes
+from sphinx.domains import c, cpp, python
+from sphinx.ext.graphviz import graphviz
+from sphinx.util import url_re
+from sphinx.util.nodes import nested_parse_with_titles
 
 try:
-    from sphinxcontrib import phpdomain as php  # type: ignore
+    from sphinxcontrib import phpdomain as php  # type: ignore[import-untyped]
 except ImportError:
     php = None
 
 try:
-    from sphinx_csharp import csharp as cs  # type: ignore
+    from sphinx_csharp import csharp as cs  # type: ignore[import-untyped]
 except ImportError:
     cs = None
 
 import re
 import textwrap
-from typing import Any, Callable, cast, Dict, List, Optional, Type, Union
+from typing import TYPE_CHECKING, Callable, Union, cast
+
+if TYPE_CHECKING:
+    from typing import Any
+
+    from docutils.nodes import Node, TextElement
+    from sphinx.application import Sphinx
+    from sphinx.directives import ObjectDescription
+
+    from breathe.parser import DoxygenCompoundParser, compound, compoundsuper
+    from breathe.project import ProjectInfo
+    from breathe.renderer import RenderContext
+    from breathe.renderer.filter import Filter
+    from breathe.renderer.target import TargetHandler
 
 ContentCallback = Callable[[addnodes.desc_content], None]
 Declarator = Union[addnodes.desc_signature, addnodes.desc_signature_line]
@@ -42,7 +46,7 @@ _debug_indent = 0
 
 
 class WithContext:
-    def __init__(self, parent: "SphinxRenderer", context: RenderContext):
+    def __init__(self, parent: SphinxRenderer, context: RenderContext):
         self.context = context
         self.parent = parent
         self.previous = None
@@ -63,7 +67,7 @@ class BaseObject:
     # Set the content_callback attribute to a function taking a docutils node.
 
     def transform_content(self, contentnode: addnodes.desc_content) -> None:
-        super().transform_content(contentnode)  # type: ignore
+        super().transform_content(contentnode)  # type: ignore[misc]
         callback = getattr(self, "breathe_content_callback", None)
         if callback is None:
             return
@@ -304,8 +308,8 @@ class DomainDirectiveFactory:
 
     @staticmethod
     def create(domain: str, args) -> ObjectDescription:
-        cls = cast(Type[ObjectDescription], None)
-        name = cast(str, None)
+        cls = cast("type[ObjectDescription]", None)
+        name = cast("str", None)
         if domain == "c":
             cls, name = DomainDirectiveFactory.c_classes[args[0]]
         elif domain == "py":
@@ -313,25 +317,25 @@ class DomainDirectiveFactory:
         elif php is not None and domain == "php":
             separators = php.separators
             arg_0 = args[0]
-            if any([separators["method"] in n for n in args[1]]):
-                if any([separators["attr"] in n for n in args[1]]):
+            if any(separators["method"] in n for n in args[1]):
+                if any(separators["attr"] in n for n in args[1]):
                     arg_0 = "attr"
                 else:
                     arg_0 = "method"
             else:
-                if arg_0 in ["variable"]:
+                if arg_0 == "variable":
                     arg_0 = "global"
 
             if arg_0 in DomainDirectiveFactory.php_classes:
-                cls, name = DomainDirectiveFactory.php_classes[arg_0]  # type: ignore
+                cls, name = DomainDirectiveFactory.php_classes[arg_0]  # type: ignore[assignment]
             else:
-                cls, name = DomainDirectiveFactory.php_classes_default  # type: ignore
+                cls, name = DomainDirectiveFactory.php_classes_default  # type: ignore[assignment]
 
         elif cs is not None and domain == "cs":
             cls, name = DomainDirectiveFactory.cs_classes[args[0]]
         else:
             domain = "cpp"
-            cls, name = DomainDirectiveFactory.cpp_classes[args[0]]  # type: ignore
+            cls, name = DomainDirectiveFactory.cpp_classes[args[0]]  # type: ignore[assignment]
         # Replace the directive name because domain directives don't know how to handle
         # Breathe's "doxygen" directives.
         assert ":" not in name
@@ -350,7 +354,7 @@ class NodeFinder(nodes.SparseNodeVisitor):
     def visit_desc_signature(self, node):
         # Find the last signature node because it contains the actual declarator
         # rather than "template <...>". In Sphinx 1.4.1 we'll be able to use sphinx_cpp_tagname:
-        # https://github.com/michaeljones/breathe/issues/242
+        # https://github.com/breathe-doc/breathe/issues/242
         self.declarator = node
 
     def visit_desc_signature_line(self, node):
@@ -389,7 +393,7 @@ def get_param_decl(param):
         return " ".join(result)
 
     param_type = to_string(param.type_)
-    param_name = param.declname if param.declname else param.defname
+    param_name = param.declname or param.defname
     if not param_name:
         param_decl = param_type
     else:
@@ -507,7 +511,7 @@ class SphinxRenderer:
         self.compound_parser = compound_parser
         self.filter_ = filter_
 
-        self.context: Optional[RenderContext] = None
+        self.context: RenderContext | None = None
         self.output_defname = True
         # Nesting level for lists.
         self.nesting_level = 0
@@ -536,7 +540,7 @@ class SphinxRenderer:
             parts = refid.rsplit("_", 1)
             if len(parts) == 2 and parts[1].startswith("1"):
                 anchorid = parts[1][1:]
-                if len(anchorid) in set([33, 34]) and parts[0].endswith(anchorid):
+                if len(anchorid) in {33, 34} and parts[0].endswith(anchorid):
                     return parts[0][: -len(anchorid)] + parts[1]
                 elif len(anchorid) > 34:
                     index = 0
@@ -563,14 +567,14 @@ class SphinxRenderer:
     def get_domain(self) -> str:
         """Returns the domain for the current node."""
 
-        def get_filename(node) -> Optional[str]:
+        def get_filename(node) -> str | None:
             """Returns the name of a file where the declaration represented by node is located."""
             try:
                 return node.location.file
             except AttributeError:
                 return None
 
-        self.context = cast(RenderContext, self.context)
+        self.context = cast("RenderContext", self.context)
         node_stack = self.context.node_stack
         node = node_stack[0]
         # An enumvalue node doesn't have location, so use its parent node for detecting
@@ -583,19 +587,19 @@ class SphinxRenderer:
             filename = get_filename(file_data.compounddef)
         return self.project_info.domain_for_file(filename) if filename else ""
 
-    def join_nested_name(self, names: List[str]) -> str:
+    def join_nested_name(self, names: list[str]) -> str:
         dom = self.get_domain()
         sep = "::" if not dom or dom == "cpp" else "."
         return sep.join(names)
 
     def run_directive(
         self, obj_type: str, declaration: str, contentCallback: ContentCallback, options={}
-    ) -> List[Node]:
-        self.context = cast(RenderContext, self.context)
+    ) -> list[Node]:
+        self.context = cast("RenderContext", self.context)
         args = [obj_type, [declaration]] + self.context.directive_args[2:]
         directive = DomainDirectiveFactory.create(self.context.domain, args)
         assert issubclass(type(directive), BaseObject)
-        directive.breathe_content_callback = contentCallback  # type: ignore
+        directive.breathe_content_callback = contentCallback  # type: ignore[attr-defined]
 
         # Translate Breathe's no-link option into the standard noindex option.
         if "no-link" in self.context.directive_args[2]:
@@ -616,7 +620,7 @@ class SphinxRenderer:
             _debug_indent += 1
 
         self.nesting_level += 1
-        nodes = directive.run()
+        nodes_ = directive.run()
         self.nesting_level -= 1
 
         # TODO: the directive_args seems to be reused between different run_directives
@@ -632,9 +636,9 @@ class SphinxRenderer:
         # In some cases of errors with a declaration there are no nodes
         # (e.g., variable in function), so perhaps skip (see #671).
         # If there are nodes, there should be at least 2.
-        if len(nodes) != 0:
-            assert len(nodes) >= 2, nodes
-            rst_node = nodes[1]
+        if len(nodes_) != 0:
+            assert len(nodes_) >= 2, nodes_
+            rst_node = nodes_[1]
             finder = NodeFinder(rst_node.document)
             rst_node.walk(finder)
 
@@ -642,19 +646,19 @@ class SphinxRenderer:
 
             if self.context.child:
                 signode.children = [n for n in signode.children if not n.tagname == "desc_addname"]
-        return nodes
+        return nodes_
 
     def handle_declaration(
         self,
         node,
         declaration: str,
         *,
-        obj_type: Optional[str] = None,
-        content_callback: Optional[ContentCallback] = None,
-        display_obj_type: Optional[str] = None,
-        declarator_callback: Optional[DeclaratorCallback] = None,
+        obj_type: str | None = None,
+        content_callback: ContentCallback | None = None,
+        display_obj_type: str | None = None,
+        declarator_callback: DeclaratorCallback | None = None,
         options={},
-    ) -> List[Node]:
+    ) -> list[Node]:
         if obj_type is None:
             obj_type = node.kind
         if content_callback is None:
@@ -686,9 +690,20 @@ class SphinxRenderer:
         assert len(desc) >= 1
         sig = desc[0]
         assert isinstance(sig, addnodes.desc_signature)
+
+        # Insert the member name for use in Sphinx-generated table of contents.
+        if node.node_type == "compounddef":
+            member_name = node.compoundname
+        else:
+            member_name = node.name
+        if obj_type == "function":
+            member_name += "()"
+        sig.attributes["_toc_name"] = member_name
+        sig.attributes["_toc_parts"] = member_name
+
         # if may or may not be a multiline signature
         isMultiline = sig.get("is_multiline", False)
-        declarator: Optional[Declarator] = None
+        declarator: Declarator | None = None
         if isMultiline:
             for line in sig:
                 assert isinstance(line, addnodes.desc_signature_line)
@@ -701,8 +716,6 @@ class SphinxRenderer:
             n = declarator[0]
             newStyle = True
             # the new style was introduced in Sphinx v4
-            if sphinx.version_info[0] < 4:
-                newStyle = False
             # but only for the C and C++ domains
             if self.get_domain() and self.get_domain() not in ("c", "cpp"):
                 newStyle = False
@@ -721,7 +734,7 @@ class SphinxRenderer:
             declarator_callback(declarator)
         return nodes_
 
-    def get_qualification(self) -> List[str]:
+    def get_qualification(self) -> list[str]:
         if self.nesting_level > 0:
             return []
 
@@ -730,7 +743,7 @@ class SphinxRenderer:
         if config.breathe_debug_trace_qualification:
 
             def debug_print_node(n):
-                return "node_type={}".format(n.node_type)
+                return f"node_type={n.node_type}"
 
             global _debug_indent
             print(
@@ -738,7 +751,7 @@ class SphinxRenderer:
             )
             _debug_indent += 1
 
-        names: List[str] = []
+        names: list[str] = []
         for node in self.qualification_stack[1:]:
             if config.breathe_debug_trace_qualification:
                 print("{}{}".format(_debug_indent * "  ", debug_print_node(node)))
@@ -774,7 +787,6 @@ class SphinxRenderer:
     # ===================================================================================
 
     def get_fully_qualified_name(self):
-
         names = []
         node_stack = self.context.node_stack
         node = node_stack[0]
@@ -809,8 +821,8 @@ class SphinxRenderer:
     def create_template_prefix(self, decl) -> str:
         if not decl.templateparamlist:
             return ""
-        nodes = self.render(decl.templateparamlist)
-        return "template<" + "".join(n.astext() for n in nodes) + ">"
+        nodes_ = self.render(decl.templateparamlist)
+        return "template<" + "".join(n.astext() for n in nodes_) + ">"
 
     def run_domain_directive(self, kind, names):
         domain_directive = DomainDirectiveFactory.create(
@@ -831,13 +843,13 @@ class SphinxRenderer:
             )
             _debug_indent += 1
 
-        nodes = domain_directive.run()
+        nodes_ = domain_directive.run()
 
         if config.breathe_debug_trace_directives:
             _debug_indent -= 1
 
         # Filter out outer class names if we are rendering a member as a part of a class content.
-        rst_node = nodes[1]
+        rst_node = nodes_[1]
         finder = NodeFinder(rst_node.document)
         rst_node.walk(finder)
 
@@ -845,7 +857,7 @@ class SphinxRenderer:
 
         if len(names) > 0 and self.context.child:
             signode.children = [n for n in signode.children if not n.tagname == "desc_addname"]
-        return nodes
+        return nodes_
 
     def create_doxygen_target(self, node):
         """Can be overridden to create a target node which uses the doxygen refid information
@@ -857,7 +869,7 @@ class SphinxRenderer:
         refid = self.get_refid(node.id)
         return self.target_handler.create_target(refid)
 
-    def title(self, node) -> List[Node]:
+    def title(self, node) -> list[Node]:
         nodes_ = []
 
         # Variable type or function return type
@@ -867,16 +879,16 @@ class SphinxRenderer:
         nodes_.append(addnodes.desc_name(text=node.name))
         return nodes_
 
-    def description(self, node) -> List[Node]:
+    def description(self, node) -> list[Node]:
         brief = self.render_optional(node.briefdescription)
         detailed = self.detaileddescription(node)
         return brief + detailed
 
-    def detaileddescription(self, node) -> List[Node]:
+    def detaileddescription(self, node) -> list[Node]:
         detailedCand = self.render_optional(node.detaileddescription)
         # all field_lists must be at the top-level of the desc_content, so pull them up
-        fieldLists: List[nodes.field_list] = []
-        admonitions: List[Node] = []
+        fieldLists: list[nodes.field_list] = []
+        admonitions: list[Node] = []
 
         def pullup(node, typ, dest):
             for n in node.traverse(typ):
@@ -909,51 +921,10 @@ class SphinxRenderer:
                 fieldList.extend(fl)
             fieldLists = [fieldList]
 
-        # collapse retvals into a single return field
-        if len(fieldLists) != 0 and sphinx.version_info[0:2] < (4, 3):
-            others: List[nodes.field] = []
-            retvals: List[nodes.field] = []
-            f: nodes.field
-            fn: nodes.field_name
-            fb: nodes.field_body
-            for f in fieldLists[0]:
-                fn, fb = f
-                assert len(fn) == 1
-                if fn.astext().startswith("returns "):
-                    retvals.append(f)
-                else:
-                    others.append(f)
-            if len(retvals) != 0:
-                items: List[nodes.paragraph] = []
-                for fn, fb in retvals:
-                    # we created the retvals before, so we made this prefix
-                    assert fn.astext().startswith("returns ")
-                    val = nodes.strong("", fn.astext()[8:])
-                    # assumption from visit_docparamlist: fb is a single paragraph or nothing
-                    assert len(fb) <= 1, fb
-                    bodyNodes = [val, nodes.Text(" -- ")]
-                    if len(fb) == 1:
-                        assert isinstance(fb[0], nodes.paragraph)
-                        bodyNodes.extend(fb[0])
-                    items.append(nodes.paragraph("", "", *bodyNodes))
-                # only make a bullet list if there are multiple retvals
-                body: Node
-                if len(items) == 1:
-                    body = items[0]
-                else:
-                    body = nodes.bullet_list()
-                    for i in items:
-                        body.append(nodes.list_item("", i))
-                fRetvals = nodes.field(
-                    "", nodes.field_name("", "returns"), nodes.field_body("", body)
-                )
-                fl = nodes.field_list("", *others, fRetvals)
-                fieldLists = [fl]
-
         if self.app.config.breathe_order_parameters_first:
             return detailed + fieldLists + admonitions
         else:
-            return detailed + admonitions + fieldLists
+            return detailed + admonitions + fieldLists  # type: ignore[operator]
 
     def update_signature(self, signature, obj_type):
         """Update the signature node if necessary, e.g. add qualifiers."""
@@ -970,7 +941,7 @@ class SphinxRenderer:
         obj_type = kwargs.get("objtype", None)
         if obj_type is None:
             obj_type = node.kind
-        nodes = self.run_domain_directive(obj_type, [declaration.replace("\n", " ")])
+        nodes_ = self.run_domain_directive(obj_type, [declaration.replace("\n", " ")])
         if self.app.env.config.breathe_debug_trace_doxygen_ids:
             target = self.create_doxygen_target(node)
             if len(target) == 0:
@@ -978,7 +949,7 @@ class SphinxRenderer:
             else:
                 print("{}Doxygen target (old): {}".format("  " * _debug_indent, target[0]["ids"]))
 
-        rst_node = nodes[1]
+        rst_node = nodes_[1]
         finder = NodeFinder(rst_node.document)
         rst_node.walk(finder)
 
@@ -994,25 +965,25 @@ class SphinxRenderer:
             target = self.create_doxygen_target(node)
         signode.insert(0, target)
         contentnode.extend(description)
-        return nodes
+        return nodes_
 
-    def visit_doxygen(self, node) -> List[Node]:
-        nodelist: List[Node] = []
+    def visit_doxygen(self, node) -> list[Node]:
+        nodelist: list[Node] = []
 
         # Process all the compound children
         for n in node.get_compound():
             nodelist.extend(self.render(n))
         return nodelist
 
-    def visit_doxygendef(self, node) -> List[Node]:
+    def visit_doxygendef(self, node) -> list[Node]:
         return self.render(node.compounddef)
 
-    def visit_union(self, node) -> List[Node]:
+    def visit_union(self, node) -> list[Node]:
         # Read in the corresponding xml file and process
         file_data = self.compound_parser.parse(node.refid)
         nodeDef = file_data.compounddef
 
-        self.context = cast(RenderContext, self.context)
+        self.context = cast("RenderContext", self.context)
         parent_context = self.context.create_child_context(file_data)
         new_context = parent_context.create_child_context(nodeDef)
 
@@ -1033,15 +1004,15 @@ class SphinxRenderer:
                 rendered_data = self.render(file_data, parent_context)
                 contentnode.extend(rendered_data)
 
-            nodes = self.handle_declaration(nodeDef, declaration, content_callback=content)
-        return nodes
+            nodes_ = self.handle_declaration(nodeDef, declaration, content_callback=content)
+        return nodes_
 
-    def visit_class(self, node) -> List[Node]:
+    def visit_class(self, node) -> list[Node]:
         # Read in the corresponding xml file and process
         file_data = self.compound_parser.parse(node.refid)
         nodeDef = file_data.compounddef
 
-        self.context = cast(RenderContext, self.context)
+        self.context = cast("RenderContext", self.context)
         parent_context = self.context.create_child_context(file_data)
         new_context = parent_context.create_child_context(nodeDef)
 
@@ -1054,12 +1025,15 @@ class SphinxRenderer:
             # Defer to domains specific directive.
 
             names = self.get_qualification()
-            # TODO: this breaks if it's a template specialization
-            #       and one of the arguments contain '::'
+            # strip out any template arguments before splitting on '::', to
+            # avoid errors if a template specialization has qualified arguments
+            # (see examples/specific/cpp_ns_template_specialization)
+            cleaned_name, sep, rest = nodeDef.compoundname.partition("<")
             if self.nesting_level == 0:
-                names.extend(nodeDef.compoundname.split("::"))
+                names.extend(cleaned_name.split("::"))
             else:
-                names.append(nodeDef.compoundname.split("::")[-1])
+                names.append(cleaned_name.split("::")[-1])
+            names[-1] += sep + rest
             decls = [
                 self.create_template_prefix(nodeDef),
                 self.join_nested_name(names),
@@ -1091,23 +1065,23 @@ class SphinxRenderer:
 
             assert kind in ("class", "struct", "interface")
             display_obj_type = "interface" if kind == "interface" else None
-            nodes = self.handle_declaration(
+            nodes_ = self.handle_declaration(
                 nodeDef, declaration, content_callback=content, display_obj_type=display_obj_type
             )
             if "members-only" in self.context.directive_args[2]:
-                assert len(nodes) >= 2
-                assert isinstance(nodes[1], addnodes.desc)
-                assert len(nodes[1]) >= 2
-                assert isinstance(nodes[1][1], addnodes.desc_content)
-                return nodes[1][1].children
-        return nodes
+                assert len(nodes_) >= 2
+                assert isinstance(nodes_[1], addnodes.desc)
+                assert len(nodes_[1]) >= 2
+                assert isinstance(nodes_[1][1], addnodes.desc_content)
+                return nodes_[1][1].children
+        return nodes_
 
-    def visit_namespace(self, node) -> List[Node]:
+    def visit_namespace(self, node) -> list[Node]:
         # Read in the corresponding xml file and process
         file_data = self.compound_parser.parse(node.refid)
         nodeDef = file_data.compounddef
 
-        self.context = cast(RenderContext, self.context)
+        self.context = cast("RenderContext", self.context)
         parent_context = self.context.create_child_context(file_data)
         new_context = parent_context.create_child_context(file_data.compounddef)
 
@@ -1131,12 +1105,12 @@ class SphinxRenderer:
                 contentnode.extend(rendered_data)
 
             display_obj_type = "namespace" if self.get_domain() != "py" else "module"
-            nodes = self.handle_declaration(
+            nodes_ = self.handle_declaration(
                 nodeDef, declaration, content_callback=content, display_obj_type=display_obj_type
             )
-        return nodes
+        return nodes_
 
-    def visit_compound(self, node, render_empty_node=True, **kwargs) -> List[Node]:
+    def visit_compound(self, node, render_empty_node=True, **kwargs) -> list[Node]:
         # Read in the corresponding xml file and process
         file_data = self.compound_parser.parse(node.refid)
 
@@ -1157,7 +1131,7 @@ class SphinxRenderer:
             if not dom or dom in ("c", "cpp", "py", "cs"):
                 return self.visit_namespace(node)
 
-        self.context = cast(RenderContext, self.context)
+        self.context = cast("RenderContext", self.context)
         parent_context = self.context.create_child_context(file_data)
         new_context = parent_context.create_child_context(file_data.compounddef)
         rendered_data = self.render(file_data, parent_context)
@@ -1188,8 +1162,8 @@ class SphinxRenderer:
 
             self.context.directive_args[1] = [arg]
 
-            nodes = self.run_domain_directive(kind, self.context.directive_args[1])
-            rst_node = nodes[1]
+            nodes_ = self.run_domain_directive(kind, self.context.directive_args[1])
+            rst_node = nodes_[1]
 
             finder = NodeFinder(rst_node.document)
             rst_node.walk(finder)
@@ -1200,14 +1174,14 @@ class SphinxRenderer:
                 finder.declarator[0] = addnodes.desc_annotation(kind + " ", kind + " ")
 
             rst_node.children[0].insert(0, doxygen_target)
-            return nodes, finder.content
+            return nodes_, finder.content
 
         refid = self.get_refid(node.refid)
         render_sig = kwargs.get("render_signature", render_signature)
         with WithContext(self, new_context):
             # Pretend that the signature is being rendered in context of the
             # definition, for proper domain detection
-            nodes, contentnode = render_sig(
+            nodes_, contentnode = render_sig(
                 file_data, self.target_handler.create_target(refid), name, kind
             )
 
@@ -1216,11 +1190,11 @@ class SphinxRenderer:
                 contentnode.extend(self.render(include, new_context.create_child_context(include)))
 
         contentnode.extend(rendered_data)
-        return nodes
+        return nodes_
 
-    def visit_file(self, node) -> List[Node]:
+    def visit_file(self, node) -> list[Node]:
         def render_signature(file_data, doxygen_target, name, kind):
-            self.context = cast(RenderContext, self.context)
+            self.context = cast("RenderContext", self.context)
             options = self.context.directive_args[2]
 
             if "content-only" in options:
@@ -1236,15 +1210,29 @@ class SphinxRenderer:
                 title_signode.extend(targets)
 
                 # Set up the title
-                title_signode.append(nodes.emphasis(text=kind))
-                title_signode.append(nodes.Text(" "))
-                title_signode.append(addnodes.desc_name(text=name))
+
+                if (
+                    kind in ["group", "page"]
+                    and file_data.compounddef
+                    and file_data.compounddef.title
+                ):
+                    if "no-title" not in options:
+                        full_title = " ".join([
+                            i.getValue() for i in file_data.compounddef.title.content_
+                        ])
+                        title_signode.append(nodes.emphasis(text=kind))
+                        title_signode.append(nodes.Text(" "))
+                        title_signode.append(addnodes.desc_name(text=full_title))
+                else:
+                    title_signode.append(nodes.emphasis(text=kind))
+                    title_signode.append(nodes.Text(" "))
+                    title_signode.append(addnodes.desc_name(text=name))
 
                 rst_node.append(title_signode)
 
             rst_node.document = self.state.document
             rst_node["objtype"] = kind
-            rst_node["domain"] = self.get_domain() if self.get_domain() else "cpp"
+            rst_node["domain"] = self.get_domain() or "cpp"
 
             contentnode = addnodes.desc_content()
             rst_node.append(contentnode)
@@ -1299,8 +1287,8 @@ class SphinxRenderer:
         ("var", "Variables"),
     ]
 
-    def visit_compounddef(self, node) -> List[Node]:
-        self.context = cast(RenderContext, self.context)
+    def visit_compounddef(self, node) -> list[Node]:
+        self.context = cast("RenderContext", self.context)
         options = self.context.directive_args[2]
         section_order = None
         if "sections" in options:
@@ -1308,7 +1296,7 @@ class SphinxRenderer:
         membergroup_order = None
         if "membergroups" in options:
             membergroup_order = {sec: i for i, sec in enumerate(options["membergroups"].split(" "))}
-        nodemap: Dict[int, List[Node]] = {}
+        nodemap: dict[int, list[Node]] = {}
 
         def addnode(kind, lam):
             if section_order is None:
@@ -1347,7 +1335,7 @@ class SphinxRenderer:
                 "derivedcompoundref", lambda: render_derivedcompoundref(node.derivedcompoundref)
             )
 
-        section_nodelists: Dict[str, List[Node]] = {}
+        section_nodelists: dict[str, list[Node]] = {}
 
         # Get all sub sections
         for sectiondef in node.sectiondef:
@@ -1392,8 +1380,8 @@ class SphinxRenderer:
 
     section_titles = dict(sections)
 
-    def visit_sectiondef(self, node) -> List[Node]:
-        self.context = cast(RenderContext, self.context)
+    def visit_sectiondef(self, node) -> list[Node]:
+        self.context = cast("RenderContext", self.context)
         options = self.context.directive_args[2]
         node_list = []
         node_list.extend(self.render_optional(node.description))
@@ -1429,11 +1417,11 @@ class SphinxRenderer:
                 classes=["breathe-sectiondef-title"],
                 ids=["breathe-section-title-" + idtext],
             )
-            res: List[Node] = [rubric]
+            res: list[Node] = [rubric]
             return res + node_list
         return []
 
-    def visit_docreftext(self, node) -> List[Node]:
+    def visit_docreftext(self, node) -> list[Node]:
         nodelist = self.render_iterable(node.content_)
         if hasattr(node, "para"):
             nodelist.extend(self.render_iterable(node.para))
@@ -1453,7 +1441,7 @@ class SphinxRenderer:
         ]
         return nodelist
 
-    def visit_docheading(self, node) -> List[Node]:
+    def visit_docheading(self, node) -> list[Node]:
         """Heading renderer.
 
         Renders embedded headlines as emphasized text. Different heading levels
@@ -1462,7 +1450,7 @@ class SphinxRenderer:
         nodelist = self.render_iterable(node.content_)
         return [nodes.emphasis("", "", *nodelist)]
 
-    def visit_docpara(self, node) -> List[Node]:
+    def visit_docpara(self, node) -> list[Node]:
         """
         <para> tags in the Doxygen output tend to contain either text or a single other tag of
         interest. So whilst it looks like we're combined descriptions and program listings and
@@ -1478,7 +1466,7 @@ class SphinxRenderer:
             contentNodeCands = self.render_iterable(node.content)
             # if there are consecutive nodes.Text we should collapse them
             # and rerender them to ensure the right paragraphifaction
-            contentNodes: List[Node] = []
+            contentNodes: list[Node] = []
             for n in contentNodeCands:
                 if len(contentNodes) != 0 and isinstance(contentNodes[-1], nodes.Text):
                     if isinstance(n, nodes.Text):
@@ -1519,17 +1507,17 @@ class SphinxRenderer:
                 break
             nodelist.pop()
 
-        # https://github.com/michaeljones/breathe/issues/827
+        # https://github.com/breathe-doc/breathe/issues/827
         # verbatim nodes should not be in a paragraph:
         if len(nodelist) == 1 and isinstance(nodelist[0], nodes.literal_block):
             return nodelist
 
         return [nodes.paragraph("", "", *nodelist)]
 
-    def visit_docparblock(self, node) -> List[Node]:
+    def visit_docparblock(self, node) -> list[Node]:
         return self.render_iterable(node.para)
 
-    def visit_docblockquote(self, node) -> List[Node]:
+    def visit_docblockquote(self, node) -> list[Node]:
         nodelist = self.render_iterable(node.para)
         # catch block quote attributions here; the <ndash/> tag is the only identifier,
         # and it is nested within a subsequent <para> tag
@@ -1540,7 +1528,7 @@ class SphinxRenderer:
             nodelist[-1] = nodes.attribution("", text)
         return [nodes.block_quote("", classes=[], *nodelist)]
 
-    def visit_docimage(self, node) -> List[Node]:
+    def visit_docimage(self, node) -> list[Node]:
         """Output docutils image node using name attribute from xml as the uri"""
 
         path_to_image = node.name
@@ -1550,15 +1538,15 @@ class SphinxRenderer:
         options = {"uri": path_to_image}
         return [nodes.image("", **options)]
 
-    def visit_docurllink(self, node) -> List[Node]:
+    def visit_docurllink(self, node) -> list[Node]:
         """Url Link Renderer"""
 
         nodelist = self.render_iterable(node.content_)
         return [nodes.reference("", "", refuri=node.url, *nodelist)]
 
-    def visit_docmarkup(self, node) -> List[Node]:
+    def visit_docmarkup(self, node) -> list[Node]:
         nodelist = self.render_iterable(node.content_)
-        creator: Type[TextElement] = nodes.inline
+        creator: type[TextElement] = nodes.inline
         if node.type_ == "emphasis":
             creator = nodes.emphasis
         elif node.type_ == "computeroutput":
@@ -1575,7 +1563,7 @@ class SphinxRenderer:
             print("Warning: does not currently handle 'small' text display")
         return [creator("", "", *nodelist)]
 
-    def visit_docsectN(self, node) -> List[Node]:
+    def visit_docsectN(self, node) -> list[Node]:
         """
         Docutils titles are defined by their level inside the document so
         the proper structure is only guaranteed by the Doxygen XML.
@@ -1590,7 +1578,7 @@ class SphinxRenderer:
         section += self.render_iterable(node.content_)
         return [section]
 
-    def visit_docsimplesect(self, node) -> List[Node]:
+    def visit_docsimplesect(self, node) -> list[Node]:
         """Other Type documentation such as Warning, Note, Returns, etc"""
 
         # for those that should go into a field list, just render them as that,
@@ -1630,11 +1618,11 @@ class SphinxRenderer:
 
         return [nodes.definition_list_item("", term, definition)]
 
-    def visit_doctitle(self, node) -> List[Node]:
+    def visit_doctitle(self, node) -> list[Node]:
         return self.render_iterable(node.content_)
 
-    def visit_docformula(self, node) -> List[Node]:
-        nodelist: List[Node] = []
+    def visit_docformula(self, node) -> list[Node]:
+        nodelist: list[Node] = []
         for item in node.content_:
             latex = item.getValue()
             docname = self.state.document.settings.env.docname
@@ -1657,8 +1645,8 @@ class SphinxRenderer:
                 )
         return nodelist
 
-    def visit_listing(self, node) -> List[Node]:
-        nodelist: List[Node] = []
+    def visit_listing(self, node) -> list[Node]:
+        nodelist: list[Node] = []
         for i, item in enumerate(node.codeline):
             # Put new lines between the lines
             if i:
@@ -1672,10 +1660,10 @@ class SphinxRenderer:
             block["language"] = node.domain
         return [block]
 
-    def visit_codeline(self, node) -> List[Node]:
+    def visit_codeline(self, node) -> list[Node]:
         return self.render_iterable(node.highlight)
 
-    def visit_highlight(self, node) -> List[Node]:
+    def visit_highlight(self, node) -> list[Node]:
         return self.render_iterable(node.content_)
 
     def _nested_inline_parse_with_titles(self, content, node) -> str:
@@ -1702,7 +1690,7 @@ class SphinxRenderer:
             self.state.memo.title_styles = surrounding_title_styles
             self.state.memo.section_level = surrounding_section_level
 
-    def visit_verbatim(self, node) -> List[Node]:
+    def visit_verbatim(self, node) -> list[Node]:
         if not node.text.strip().startswith("embed:rst"):
             # Remove trailing new lines. Purely subjective call from viewing results
             text = node.text.rstrip()
@@ -1720,14 +1708,14 @@ class SphinxRenderer:
         if node.text.strip().startswith("embed:rst:leading-asterisk"):
             lines = node.text.splitlines()
             # Replace the first * on each line with a blank space
-            lines = map(lambda text: text.replace("*", " ", 1), lines)
+            lines = (text.replace("*", " ", 1) for text in lines)
             node.text = "\n".join(lines)
 
         # do we need to strip leading ///?
         elif node.text.strip().startswith("embed:rst:leading-slashes"):
             lines = node.text.splitlines()
             # Replace the /// on each line with three blank spaces
-            lines = map(lambda text: text.replace("///", "   ", 1), lines)
+            lines = (text.replace("///", "   ", 1) for text in lines)
             node.text = "\n".join(lines)
 
         elif node.text.strip().startswith("embed:rst:inline"):
@@ -1765,11 +1753,11 @@ class SphinxRenderer:
 
         return [rst_node]
 
-    def visit_inc(self, node: compoundsuper.incType) -> List[Node]:
+    def visit_inc(self, node: compoundsuper.incType) -> list[Node]:
         if not self.app.config.breathe_show_include:
             return []
 
-        compound_link: List[Node] = [nodes.Text(node.content_[0].getValue())]
+        compound_link: list[Node] = [nodes.Text(node.content_[0].getValue())]
         if node.get_refid():
             compound_link = self.visit_docreftext(node)
         if node.local == "yes":
@@ -1779,7 +1767,7 @@ class SphinxRenderer:
 
         return [nodes.container("", nodes.emphasis("", "", *text))]
 
-    def visit_ref(self, node: compoundsuper.refType) -> List[Node]:
+    def visit_ref(self, node: compoundsuper.refType) -> list[Node]:
         def get_node_info(file_data):
             name = node.content_[0].getValue()
             name = name.rsplit("::", 1)[-1]
@@ -1787,7 +1775,7 @@ class SphinxRenderer:
 
         return self.visit_compound(node, False, get_node_info=get_node_info)
 
-    def visit_doclistitem(self, node) -> List[Node]:
+    def visit_doclistitem(self, node) -> list[Node]:
         """List item renderer. Render all the children depth-first.
         Upon return expand the children node list into a docutils list-item.
         """
@@ -1796,11 +1784,11 @@ class SphinxRenderer:
 
     numeral_kind = ["arabic", "loweralpha", "lowerroman", "upperalpha", "upperroman"]
 
-    def render_unordered(self, children) -> List[Node]:
+    def render_unordered(self, children) -> list[Node]:
         nodelist_list = nodes.bullet_list("", *children)
         return [nodelist_list]
 
-    def render_enumerated(self, children, nesting_level) -> List[Node]:
+    def render_enumerated(self, children, nesting_level) -> list[Node]:
         nodelist_list = nodes.enumerated_list("", *children)
         idx = nesting_level % len(SphinxRenderer.numeral_kind)
         nodelist_list["enumtype"] = SphinxRenderer.numeral_kind[idx]
@@ -1808,7 +1796,7 @@ class SphinxRenderer:
         nodelist_list["suffix"] = "."
         return [nodelist_list]
 
-    def visit_doclist(self, node) -> List[Node]:
+    def visit_doclist(self, node) -> list[Node]:
         """List renderer
 
         The specifics of the actual list rendering are handled by the
@@ -1825,7 +1813,7 @@ class SphinxRenderer:
             return self.render_enumerated(children=val, nesting_level=self.nesting_level)
         return []
 
-    def visit_compoundref(self, node) -> List[Node]:
+    def visit_compoundref(self, node) -> list[Node]:
         nodelist = self.render_iterable(node.content_)
         refid = self.get_refid(node.refid)
         if refid is not None:
@@ -1842,7 +1830,7 @@ class SphinxRenderer:
             ]
         return nodelist
 
-    def visit_docxrefsect(self, node) -> List[Node]:
+    def visit_docxrefsect(self, node) -> list[Node]:
         assert self.app.env is not None
 
         signode = addnodes.desc_signature()
@@ -1865,18 +1853,18 @@ class SphinxRenderer:
 
         descnode = addnodes.desc()
         descnode["objtype"] = "xrefsect"
-        descnode["domain"] = self.get_domain() if self.get_domain() else "cpp"
+        descnode["domain"] = self.get_domain() or "cpp"
         descnode += signode
         descnode += contentnode
 
         return [descnode]
 
-    def visit_docvariablelist(self, node) -> List[Node]:
-        output: List[Node] = []
+    def visit_docvariablelist(self, node) -> list[Node]:
+        output: list[Node] = []
         for varlistentry, listitem in zip(node.varlistentries, node.listitems):
             descnode = addnodes.desc()
             descnode["objtype"] = "varentry"
-            descnode["domain"] = self.get_domain() if self.get_domain() else "cpp"
+            descnode["domain"] = self.get_domain() or "cpp"
             signode = addnodes.desc_signature()
             signode += self.render_optional(varlistentry)
             descnode += signode
@@ -1886,14 +1874,14 @@ class SphinxRenderer:
             output.append(descnode)
         return output
 
-    def visit_docvarlistentry(self, node) -> List[Node]:
+    def visit_docvarlistentry(self, node) -> list[Node]:
         content = node.term.content_
         return self.render_iterable(content)
 
-    def visit_docanchor(self, node) -> List[Node]:
+    def visit_docanchor(self, node) -> list[Node]:
         return list(self.create_doxygen_target(node))
 
-    def visit_docentry(self, node) -> List[Node]:
+    def visit_docentry(self, node) -> list[Node]:
         col = nodes.entry()
         col += self.render_iterable(node.para)
         if node.thead == "yes":
@@ -1904,11 +1892,11 @@ class SphinxRenderer:
             col["morecols"] = int(node.colspan) - 1
         return [col]
 
-    def visit_docrow(self, node) -> List[Node]:
+    def visit_docrow(self, node) -> list[Node]:
         row = nodes.row()
         cols = self.render_iterable(node.entry)
-        elem: Union[nodes.thead, nodes.tbody]
-        if all(col.get("heading", False) for col in cols):
+        elem: nodes.thead | nodes.tbody
+        if all(col.get("heading", False) for col in cols):  # type: ignore[attr-defined]
             elem = nodes.thead()
         else:
             elem = nodes.tbody()
@@ -1916,7 +1904,7 @@ class SphinxRenderer:
         elem.append(row)
         return [elem]
 
-    def visit_doctable(self, node) -> List[Node]:
+    def visit_doctable(self, node) -> list[Node]:
         table = nodes.table()
         table["classes"] += ["colwidths-auto"]
         tgroup = nodes.tgroup(cols=node.cols)
@@ -1931,9 +1919,9 @@ class SphinxRenderer:
         # "envelop" rows there, namely thead and tbody (eg it will need to be updated
         # if Doxygen one day adds support for tfoot)
 
-        tags: Dict[str, List] = {row.starttag(): [] for row in rows}
+        tags: dict[str, list] = {row.starttag(): [] for row in rows}  # type: ignore[attr-defined]
         for row in rows:
-            tags[row.starttag()].append(row.next_node())
+            tags[row.starttag()].append(row.next_node())  # type: ignore[attr-defined]
 
         def merge_row_types(root, elem, elems):
             for node in elems:
@@ -1947,16 +1935,16 @@ class SphinxRenderer:
 
         return [table]
 
-    def visit_mixedcontainer(self, node: compoundsuper.MixedContainer) -> List[Node]:
+    def visit_mixedcontainer(self, node: compoundsuper.MixedContainer) -> list[Node]:
         return self.render_optional(node.getValue())
 
-    def visit_description(self, node) -> List[Node]:
+    def visit_description(self, node) -> list[Node]:
         return self.render_iterable(node.content_)
 
-    def visit_linkedtext(self, node) -> List[Node]:
+    def visit_linkedtext(self, node) -> list[Node]:
         return self.render_iterable(node.content_)
 
-    def visit_function(self, node) -> List[Node]:
+    def visit_function(self, node) -> list[Node]:
         dom = self.get_domain()
         if not dom or dom in ("c", "cpp", "py", "cs"):
             names = self.get_qualification()
@@ -1965,14 +1953,12 @@ class SphinxRenderer:
             if dom == "py":
                 declaration = name + node.get_argsstring()
             elif dom == "cs":
-                declaration = " ".join(
-                    [
-                        self.create_template_prefix(node),
-                        "".join(n.astext() for n in self.render(node.get_type())),
-                        name,
-                        node.get_argsstring(),
-                    ]
-                )
+                declaration = " ".join([
+                    self.create_template_prefix(node),
+                    "".join(n.astext() for n in self.render(node.get_type())),
+                    name,
+                    node.get_argsstring(),
+                ])
             else:
                 elements = [self.create_template_prefix(node)]
                 if node.static == "yes":
@@ -1994,26 +1980,22 @@ class SphinxRenderer:
                 # In Doxygen up to somewhere between 1.8.17 to exclusive 1.9.1
                 # the 'friend' part is also left in the type.
                 # See also #767.
-                if typ.startswith("friend "):
-                    typ = typ[7:]
-                elements.append(typ)
-                elements.append(name)
-                elements.append(node.get_argsstring())
+                typ = typ.removeprefix("friend ")
+                elements.extend((typ, name, node.get_argsstring()))
                 declaration = " ".join(elements)
-            nodes = self.handle_declaration(node, declaration)
-            return nodes
+            nodes_ = self.handle_declaration(node, declaration)
+            return nodes_
         else:
             # Get full function signature for the domain directive.
             param_list = []
             for param in node.param:
-                self.context = cast(RenderContext, self.context)
+                self.context = cast("RenderContext", self.context)
                 param = self.context.mask_factory.mask(param)
                 param_decl = get_param_decl(param)
                 param_list.append(param_decl)
             templatePrefix = self.create_template_prefix(node)
-            signature = "{0}{1}({2})".format(
-                templatePrefix, get_definition_without_template_args(node), ", ".join(param_list)
-            )
+            sig_def = get_definition_without_template_args(node)
+            signature = f"{templatePrefix}{sig_def}({', '.join(param_list)})"
 
             # Add CV-qualifiers.
             if node.const == "yes":
@@ -2033,10 +2015,10 @@ class SphinxRenderer:
             if node.virt == "pure-virtual":
                 signature += "= 0"
 
-            self.context = cast(RenderContext, self.context)
+            self.context = cast("RenderContext", self.context)
             self.context.directive_args[1] = [signature]
 
-            nodes = self.run_domain_directive(node.kind, self.context.directive_args[1])
+            nodes_ = self.run_domain_directive(node.kind, self.context.directive_args[1])
 
             assert self.app.env is not None
             if self.app.env.config.breathe_debug_trace_doxygen_ids:
@@ -2048,7 +2030,7 @@ class SphinxRenderer:
                         "{}Doxygen target (old): {}".format("  " * _debug_indent, target[0]["ids"])
                     )
 
-            rst_node = nodes[1]
+            rst_node = nodes_[1]
             finder = NodeFinder(rst_node.document)
             rst_node.walk(finder)
 
@@ -2056,12 +2038,12 @@ class SphinxRenderer:
             # Insert Doxygen target into the first signature node.
             if not self.app.env.config.breathe_debug_trace_doxygen_ids:
                 target = self.create_doxygen_target(node)
-            rst_node.children[0].insert(0, target)
+            rst_node.children[0].insert(0, target)  # type: ignore[attr-defined]
 
             finder.content.extend(self.description(node))
-            return nodes
+            return nodes_
 
-    def visit_define(self, node) -> List[Node]:
+    def visit_define(self, node) -> list[Node]:
         declaration = node.name
         if node.param:
             declaration += "("
@@ -2079,7 +2061,7 @@ class SphinxRenderer:
 
         return self.handle_declaration(node, declaration, declarator_callback=add_definition)
 
-    def visit_enum(self, node) -> List[Node]:
+    def visit_enum(self, node) -> list[Node]:
         def content(contentnode):
             contentnode.extend(self.description(node))
             values = nodes.emphasis("", nodes.Text("Values:"))
@@ -2107,14 +2089,14 @@ class SphinxRenderer:
             node, declaration, obj_type=obj_type, content_callback=content
         )
 
-    def visit_enumvalue(self, node) -> List[Node]:
+    def visit_enumvalue(self, node) -> list[Node]:
         if self.app.config.breathe_show_enumvalue_initializer:
             declaration = node.name + self.make_initializer(node)
         else:
             declaration = node.name
         return self.handle_declaration(node, declaration, obj_type="enumvalue")
 
-    def visit_typedef(self, node) -> List[Node]:
+    def visit_typedef(self, node) -> list[Node]:
         type_ = "".join(n.astext() for n in self.render(node.get_type()))
         names = self.get_qualification()
         names.append(node.get_name())
@@ -2130,12 +2112,12 @@ class SphinxRenderer:
             #   contain the full text. If a @typedef was used instead, the
             #   definition has only the typename, which makes it impossible to
             #   distinguish between them so fallback to "typedef" behavior here.
-            declaration = " ".join([type_, name, node.get_argsstring()])
+            declaration = f"{type_} {name} {node.get_argsstring()}"
         return self.handle_declaration(node, declaration)
 
     def make_initializer(self, node) -> str:
         initializer = node.initializer
-        signature: List[Node] = []
+        signature: list[Node] = []
         if initializer:
             render_nodes = self.render(initializer)
             # Do not append separators for paragraphs.
@@ -2148,7 +2130,7 @@ class SphinxRenderer:
             signature.extend(render_nodes)
         return "".join(n.astext() for n in signature)
 
-    def visit_variable(self, node) -> List[Node]:
+    def visit_variable(self, node) -> list[Node]:
         names = self.get_qualification()
         names.append(node.name)
         name = self.join_nested_name(names)
@@ -2160,14 +2142,12 @@ class SphinxRenderer:
             if len(initializer) != 0:
                 options["value"] = initializer
         elif dom == "cs":
-            declaration = " ".join(
-                [
-                    self.create_template_prefix(node),
-                    "".join(n.astext() for n in self.render(node.get_type())),
-                    name,
-                    node.get_argsstring(),
-                ]
-            )
+            declaration = " ".join([
+                self.create_template_prefix(node),
+                "".join(n.astext() for n in self.render(node.get_type())),
+                name,
+                node.get_argsstring(),
+            ])
             if node.get_gettable() or node.get_settable():
                 declaration += "{"
                 if node.get_gettable():
@@ -2188,29 +2168,26 @@ class SphinxRenderer:
             typename = typename.replace("static ", "")
             if dom == "c" and "::" in typename:
                 typename = typename.replace("::", ".")
-            elements.append(typename)
-            elements.append(name)
-            elements.append(node.get_argsstring())
-            elements.append(self.make_initializer(node))
+            elements.extend((typename, name, node.get_argsstring(), self.make_initializer(node)))
             declaration = " ".join(elements)
         if not dom or dom in ("c", "cpp", "py", "cs"):
             return self.handle_declaration(node, declaration, options=options)
         else:
             return self.render_declaration(node, declaration)
 
-    def visit_friendclass(self, node) -> List[Node]:
+    def visit_friendclass(self, node) -> list[Node]:
         dom = self.get_domain()
         assert not dom or dom == "cpp"
 
         desc = addnodes.desc()
         desc["objtype"] = "friendclass"
-        desc["domain"] = self.get_domain() if self.get_domain() else "cpp"
+        desc["domain"] = self.get_domain() or "cpp"
         signode = addnodes.desc_signature()
         desc += signode
 
         typ = "".join(n.astext() for n in self.render(node.get_type()))
         # in Doxygen < 1.9 the 'friend' part is there, but afterwards not
-        # https://github.com/michaeljones/breathe/issues/616
+        # https://github.com/breathe-doc/breathe/issues/616
         assert typ in ("friend class", "friend struct", "class", "struct")
         if not typ.startswith("friend "):
             typ = "friend " + typ
@@ -2225,8 +2202,8 @@ class SphinxRenderer:
 
     def visit_templateparam(
         self, node: compound.paramTypeSub, *, insertDeclNameByParsing: bool = False
-    ) -> List[Node]:
-        nodelist: List[Node] = []
+    ) -> list[Node]:
+        nodelist: list[Node] = []
 
         # Parameter type
         if node.type_:
@@ -2248,7 +2225,7 @@ class SphinxRenderer:
                 dom = "cpp"
             appendDeclName = True
             if insertDeclNameByParsing:
-                if dom == "cpp" and sphinx.version_info >= (4, 1, 0):
+                if dom == "cpp":
                     parser = cpp.DefinitionParser(
                         "".join(n.astext() for n in nodelist),
                         location=self.state.state_machine.get_source_and_line(),
@@ -2296,8 +2273,8 @@ class SphinxRenderer:
 
         return nodelist
 
-    def visit_templateparamlist(self, node: compound.templateparamlistTypeSub) -> List[Node]:
-        nodelist: List[Node] = []
+    def visit_templateparamlist(self, node: compound.templateparamlistTypeSub) -> list[Node]:
+        nodelist: list[Node] = []
         self.output_defname = False
         for i, item in enumerate(node.param):
             if i:
@@ -2306,15 +2283,14 @@ class SphinxRenderer:
         self.output_defname = True
         return nodelist
 
-    def visit_docparamlist(self, node) -> List[Node]:
+    def visit_docparamlist(self, node) -> list[Node]:
         """Parameter/Exception/TemplateParameter documentation"""
 
         fieldListName = {
             "param": "param",
             "exception": "throws",
             "templateparam": "tparam",
-            # retval support available on Sphinx >= 4.3
-            "retval": "returns" if sphinx.version_info[0:2] < (4, 3) else "retval",
+            "retval": "retval",
         }
 
         # https://docutils.sourceforge.io/docs/ref/doctree.html#field-list
@@ -2322,7 +2298,7 @@ class SphinxRenderer:
         for item in node.parameteritem:
             # TODO: does item.parameternamelist really have more than 1 parametername?
             assert len(item.parameternamelist) <= 1, item.parameternamelist
-            nameNodes: List[Node] = []
+            nameNodes: list[Node] = []
             parameterDirectionNodes = []
             if len(item.parameternamelist) != 0:
                 paramNameNodes = item.parameternamelist[0].parametername
@@ -2339,7 +2315,7 @@ class SphinxRenderer:
                             if node.kind == "exception":
                                 msg = "Doxygen \\exception commands with multiple names can not be"
                                 msg += " converted to a single :throws: field in Sphinx."
-                                msg += " Exception '{}' suppresed from output.".format(
+                                msg += " Exception '{}' suppressed from output.".format(
                                     "".join(n.astext() for n in thisName)
                                 )
                                 self.state.document.reporter.warning(msg)
@@ -2351,7 +2327,7 @@ class SphinxRenderer:
                             # so just use the last one
                             dir = "".join(n.astext() for n in self.render(content[0])).strip()
                             assert dir in ("[in]", "[out]", "[inout]"), ">" + dir + "<"
-                            parameterDirectionNodes = [nodes.strong(dir, dir), nodes.Text(" ", " ")]
+                            parameterDirectionNodes = [nodes.strong(dir, dir), nodes.Text(" ")]
             # it seems that Sphinx expects the name to be a single node,
             # so let's make it that
             txt = fieldListName[node.kind] + " "
@@ -2371,7 +2347,7 @@ class SphinxRenderer:
             fieldList += field
         return [fieldList]
 
-    def visit_docdot(self, node) -> List[Node]:
+    def visit_docdot(self, node) -> list[Node]:
         """Translate node from doxygen's dot command to sphinx's graphviz directive."""
         graph_node = graphviz()
         if node.content_ and node.content_[0].getValue().rstrip("\n"):
@@ -2390,31 +2366,25 @@ class SphinxRenderer:
             return [nodes.figure("", graph_node, caption_node)]
         return [graph_node]
 
-    def visit_docdotfile(self, node) -> List[Node]:
+    def visit_docdotfile(self, node) -> list[Node]:
         """Translate node from doxygen's dotfile command to sphinx's graphviz directive."""
         dotcode = ""
-        dot_file_path = node.name  # type: str
+        dot_file_path = Path(node.name)
         # Doxygen v1.9.3+ uses a relative path to specify the dot file.
         # Previously, Doxygen used an absolute path.
         # This relative path is with respect to the XML_OUTPUT path.
         # Furthermore, Doxygen v1.9.3+ will copy the dot file into the XML_OUTPUT
-        if not os.path.isabs(dot_file_path):
+        if not dot_file_path.is_absolute():
             # Use self.project_info.project_path as the XML_OUTPUT path, and
             # make it absolute with consideration to the conf.py path
             project_path = self.project_info.project_path()
-            if os.path.isabs(project_path):
-                dot_file_path = os.path.abspath(project_path + os.sep + dot_file_path)
-            else:
-                dot_file_path = os.path.abspath(
-                    self.app.confdir + os.sep + project_path + os.sep + dot_file_path
-                )
+            dot_file_path = Path(self.app.confdir, project_path, dot_file_path).resolve()
         try:
-            with open(dot_file_path, encoding="utf-8") as fp:
-                dotcode = fp.read()
+            dotcode = dot_file_path.read_text(encoding="utf-8")
             if not dotcode.rstrip("\n"):
                 raise RuntimeError("%s found but without any content" % dot_file_path)
         except OSError as exc:
-            # doxygen seems to prevent this from triggering as a non-existant file
+            # doxygen seems to prevent this from triggering as a non-existent file
             # generates no XML output for the corresponding `\dotfile` cmd
             self.state.document.reporter.warning(exc)  # better safe than sorry
         except RuntimeError as exc:
@@ -2429,7 +2399,7 @@ class SphinxRenderer:
             return [nodes.figure("", graph_node, caption_node)]
         return [graph_node]
 
-    def visit_docgraph(self, node: compoundsuper.graphType) -> List[Node]:
+    def visit_docgraph(self, node: compoundsuper.graphType) -> list[Node]:
         """Create a graph (generated by doxygen - not user-defined) from XML using dot
         syntax."""
         # use graphs' legend from doxygen (v1.9.1)
@@ -2493,17 +2463,17 @@ class SphinxRenderer:
         caption_node = nodes.paragraph("", nodes.Text(caption))
         return [caption_node, nodes.figure("", graph_node)]
 
-    def visit_unknown(self, node) -> List[Node]:
+    def visit_unknown(self, node) -> list[Node]:
         """Visit a node of unknown type."""
         return []
 
-    def dispatch_compound(self, node) -> List[Node]:
+    def dispatch_compound(self, node) -> list[Node]:
         """Dispatch handling of a compound node to a suitable visit method."""
         if node.kind in ["file", "dir", "page", "example", "group"]:
             return self.visit_file(node)
         return self.visit_compound(node)
 
-    def dispatch_memberdef(self, node) -> List[Node]:
+    def dispatch_memberdef(self, node) -> list[Node]:
         """Dispatch handling of a memberdef node to a suitable visit method."""
         if node.kind in ("function", "signal", "slot") or (
             node.kind == "friend" and node.argsstring
@@ -2531,7 +2501,7 @@ class SphinxRenderer:
     # A mapping from node types to corresponding dispatch and visit methods.
     # Dispatch methods, as the name suggest, dispatch nodes to appropriate visit
     # methods based on node attributes such as kind.
-    methods: Dict[str, Callable[["SphinxRenderer", Any], List[Node]]] = {
+    methods: dict[str, Callable[[SphinxRenderer, Any], list[Node]]] = {
         "doxygen": visit_doxygen,
         "doxygendef": visit_doxygendef,
         "compound": dispatch_compound,
@@ -2579,7 +2549,7 @@ class SphinxRenderer:
         "docblockquote": visit_docblockquote,
     }
 
-    def render_string(self, node: str) -> List[Node]:
+    def render_string(self, node: str) -> list[Node]:
         # Skip any nodes that are pure whitespace
         # Probably need a better way to do this as currently we're only doing
         # it skip whitespace between higher-level nodes, but this will also
@@ -2608,13 +2578,13 @@ class SphinxRenderer:
             return [nodes.Text(node)]
         return []
 
-    def render(self, node, context: Optional[RenderContext] = None) -> List[Node]:
+    def render(self, node, context: RenderContext | None = None) -> list[Node]:
         if context is None:
-            self.context = cast(RenderContext, self.context)
+            self.context = cast("RenderContext", self.context)
             context = self.context.create_child_context(node)
         with WithContext(self, context):
-            result: List[Node] = []
-            self.context = cast(RenderContext, self.context)
+            result: list[Node] = []
+            self.context = cast("RenderContext", self.context)
             if not self.filter_.allow(self.context.node_stack):
                 pass
             elif isinstance(node, str):
@@ -2624,12 +2594,12 @@ class SphinxRenderer:
                 result = method(self, node)
         return result
 
-    def render_optional(self, node) -> List[Node]:
+    def render_optional(self, node) -> list[Node]:
         """Render a node that can be None."""
         return self.render(node) if node else []
 
-    def render_iterable(self, iterable: List) -> List[Node]:
-        output: List[Node] = []
+    def render_iterable(self, iterable: list) -> list[Node]:
+        output: list[Node] = []
         for entry in iterable:
             output.extend(self.render(entry))
         return output

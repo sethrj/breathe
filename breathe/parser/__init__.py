@@ -1,25 +1,30 @@
-from . import index
-from . import compound
+from __future__ import annotations
 
-from breathe import file_state_cache, path_handler
-from breathe.project import ProjectInfo
+from pathlib import Path
+from typing import TYPE_CHECKING
 
-from sphinx.application import Sphinx
+from breathe import file_state_cache
+from breathe.parser import compound, index
+
+if TYPE_CHECKING:
+    from sphinx.application import Sphinx
+
+    from breathe.project import ProjectInfo
 
 
 class ParserError(Exception):
-    def __init__(self, error: Exception, filename: str):
+    def __init__(self, error: Exception, filename: Path):
         super().__init__(error)
 
         self.error = error
         self.filename = filename
 
     def __str__(self):
-        return ("file %s: %s" % (self.filename, self.error))
+        return "file %s: %s" % (self.filename, self.error)
 
 
 class FileIOError(Exception):
-    def __init__(self, error: Exception, filename: str):
+    def __init__(self, error: Exception, filename: Path):
         super().__init__(error)
 
         self.error = error
@@ -34,7 +39,7 @@ class Parser:
 
 class DoxygenIndexParser(Parser):
     def parse(self, project_info: ProjectInfo):
-        filename = path_handler.resolve_path(self.app, project_info.project_path(), "index.xml")
+        filename = Path(self.app.confdir, project_info.project_path(), "index.xml").resolve()
         file_state_cache.update(self.app, filename)
 
         try:
@@ -53,18 +58,15 @@ class DoxygenIndexParser(Parser):
 
 
 class DoxygenCompoundParser(Parser):
-    def __init__(self, app: Sphinx, cache,
-                 project_info: ProjectInfo) -> None:
+    def __init__(self, app: Sphinx, cache, project_info: ProjectInfo) -> None:
         super().__init__(app, cache)
 
         self.project_info = project_info
 
     def parse(self, refid: str):
-        filename = path_handler.resolve_path(
-            self.app,
-            self.project_info.project_path(),
-            "%s.xml" % refid
-        )
+        filename = Path(
+            self.app.confdir, self.project_info.project_path(), f"{refid}.xml"
+        ).resolve()
 
         file_state_cache.update(self.app, filename)
 
@@ -88,7 +90,7 @@ class DoxygenParserFactory:
         self.app = app
         # TODO: do we have a base class for all the Doxygen XML node types
         #       that we can use for typing?
-        self.cache = {}  # type: ignore
+        self.cache = {}  # type: ignore[var-annotated]
 
     def create_index_parser(self) -> DoxygenIndexParser:
         return DoxygenIndexParser(self.app, self.cache)

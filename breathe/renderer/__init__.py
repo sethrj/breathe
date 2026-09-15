@@ -1,5 +1,8 @@
-from docutils import nodes
+from __future__ import annotations
+
 import textwrap
+
+from docutils import nodes
 
 
 def format_parser_error(name, error, filename, state, lineno, do_unicode_warning):
@@ -26,7 +29,7 @@ def format_parser_error(name, error, filename, state, lineno, do_unicode_warning
             "",
             nodes.paragraph("", "", nodes.Text(warning)),
             nodes.paragraph("", "", nodes.Text(explanation)),
-            *unicode_explanation
+            *unicode_explanation,
         ),
         state.document.reporter.warning(
             warning + explanation + unicode_explanation_text, line=lineno
@@ -44,7 +47,7 @@ class RenderContext:
         self.domain = domain
         self.child = child
 
-    def create_child_context(self, data_object) -> "RenderContext":
+    def create_child_context(self, data_object) -> RenderContext:
         node_stack = self.node_stack[:]
         node_stack.insert(0, self.mask_factory.mask(data_object))
         return RenderContext(node_stack, self.mask_factory, self.directive_args, self.domain, True)

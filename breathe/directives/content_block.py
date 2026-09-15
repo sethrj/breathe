@@ -1,3 +1,9 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from docutils.parsers.rst.directives import flag, unchanged_required
+
 from breathe.directives import BaseDirective
 from breathe.file_state_cache import MTimeError
 from breathe.project import ProjectError
@@ -6,10 +12,10 @@ from breathe.renderer.mask import NullMaskFactory
 from breathe.renderer.sphinxrenderer import SphinxRenderer
 from breathe.renderer.target import create_target_handler
 
-from docutils.nodes import Node
-from docutils.parsers.rst.directives import unchanged_required, flag
+if TYPE_CHECKING:
+    from typing import Any
 
-from typing import Any, List
+    from docutils.nodes import Node
 
 
 class _DoxygenContentBlockDirective(BaseDirective):
@@ -32,7 +38,7 @@ class _DoxygenContentBlockDirective(BaseDirective):
     }
     has_content = False
 
-    def run(self) -> List[Node]:
+    def run(self) -> list[Node]:
         name = self.arguments[0]
 
         try:
@@ -50,7 +56,7 @@ class _DoxygenContentBlockDirective(BaseDirective):
         finder_filter = self.filter_factory.create_finder_filter(self.kind, name)
 
         # TODO: find a more specific type for the Doxygen nodes
-        matches: List[Any] = []
+        matches: list[Any] = []
         finder.filter_(finder_filter, matches)
 
         # It shouldn't be possible to have too many matches as namespaces & groups in their nature
@@ -70,7 +76,7 @@ class _DoxygenContentBlockDirective(BaseDirective):
                 node_stack[0], project_info
             )
             # TODO: find a more specific type for the Doxygen nodes
-            contents: List[Any] = []
+            contents: list[Any] = []
             contents_finder.filter_(filter_, contents)
 
             # Replaces matches with our new starting points
@@ -79,7 +85,7 @@ class _DoxygenContentBlockDirective(BaseDirective):
         target_handler = create_target_handler(self.options, project_info, self.state.document)
         filter_ = self.filter_factory.create_render_filter(self.kind, self.options)
 
-        node_list: List[Node] = []
+        node_list: list[Node] = []
         for node_stack in matches:
             object_renderer = SphinxRenderer(
                 self.parser_factory.app,
@@ -106,7 +112,10 @@ class DoxygenNamespaceDirective(_DoxygenContentBlockDirective):
 class DoxygenGroupDirective(_DoxygenContentBlockDirective):
     kind = "group"
     option_spec = _DoxygenContentBlockDirective.option_spec.copy()
-    option_spec.update({"inner": flag})
+    option_spec.update({
+        "inner": flag,
+        "no-title": flag,
+    })
 
 
 class DoxygenPageDirective(_DoxygenContentBlockDirective):
@@ -115,4 +124,5 @@ class DoxygenPageDirective(_DoxygenContentBlockDirective):
         "path": unchanged_required,
         "project": unchanged_required,
         "content-only": flag,
+        "no-title": flag,
     }
